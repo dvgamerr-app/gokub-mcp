@@ -4,7 +4,7 @@ description: >-
   Playbook for swing-trading the long side on Bitkub (THB pairs) using the gokub-mcp tools. Use when asked to find a trade, screen coins, evaluate an entry, size a position, place/manage an order, or review trading performance on Bitkub. Encodes the risk rules, the screen→regime→signal→size→validate→place→manage→log flow, and Bitkub-specific constraints (no native stop/OCO).
 license: MIT
 author: Kananek T.
-version: 0.9.0
+version: 0.9.1
 category: trading
 ---
 
@@ -106,10 +106,7 @@ Before screening for new trades, check what you already hold.
    - If result has `should_exit=true` or ≥ 2 exit reasons → **exit immediately**:
      `place_limit_order(side=sell)` → `log_trade_exit(trade_id, exit_price, exit_reason)`.
    - `check_trade_pnl(symbol, entry, qty, stop)` — note current R to inform next steps.
-3. `get_my_open_orders` — collect all symbols that already have a pending limit order on
-   the exchange. **Skip the entry step for any symbol already on this list.** This prevents
-   duplicate orders when the skill runs on a recurring schedule (e.g. every 2H).
-4. If available THB < **200 THB** (the highest `min_quote_size` across all symbols) after
+3. If available THB < **200 THB** (the highest `min_quote_size` across all symbols) after
    exits → do **not** open new positions this session. Review only. Do **not** ask the user
    — decide silently based on `get_wallet_balance` result.
 
@@ -117,9 +114,13 @@ Only after all urgent exits are handled, proceed to step 1 for new entries.
 
 ---
 
-1. **Shortlist** — `get_market_screener` (volume, spread, depth) or `get_market_overview`
-   for context. Scan **all THB pairs**; keep 5–10 most liquid. Never restrict to a single
-   symbol unless the user explicitly names one.
+1. **Shortlist** — `get_market_screener(exchange_only=true, limit=0)` (volume, spread,
+   depth). Scan eligible Exchange THB pairs and keep the 5–10 most liquid. If the user
+   names a pair, restrict the shortlist to that pair if it passes the screen.
+   In the manual flow, call `get_my_open_orders` once per shortlisted pair before
+   evaluating a new entry. Skip entry if the pair has pending orders or its order
+   status is unknown. For Bitkub error 61, skip the broker pair without retrying.
+   For native scans, use the open-order checks in `analyze_market_trades`.
 2. **Regime filter** — `get_historical_candles` (4H, closed only) → `check_market_regime(candles=...)`.
    Trade only if UPTREND. (Confirm with `calculate_ema`: close > EMA200, EMA50 > EMA200.)
 3. **Relative strength** — `calculate_relative_strength_rank(symbols={sym: prices, ...},

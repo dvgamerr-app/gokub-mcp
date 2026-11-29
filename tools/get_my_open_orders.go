@@ -14,10 +14,10 @@ import (
 
 func NewOpenOrdersTool() mcp.Tool {
 	return mcp.NewTool("get_my_open_orders",
-		mcp.WithDescription("Get your currently open orders for a trading pair"),
+		mcp.WithDescription("Get open orders for one Bitkub Exchange pair. For entry scans, screen with get_market_screener(exchange_only=true) first. Broker pairs (source=broker) are unsupported. If you receive Bitkub error 61, skip the pair and do not retry; its order status is unknown."),
 		mcp.WithString("symbol",
 			mcp.Required(),
-			mcp.Description("Trading pair symbol (e.g., btc_thb, eth_thb)"),
+			mcp.Description("Lowercase Exchange pair in coin_thb format (e.g., btc_thb, eth_thb)"),
 		),
 	)
 }
@@ -73,7 +73,7 @@ func fetchOpenOrders(symbol string, getSymbols func() ([]market.Symbol, error), 
 			continue
 		}
 		if strings.EqualFold(pair.Source, "broker") {
-			return nil, fmt.Errorf("open orders unavailable for %s: Bitkub error 61, broker coins are not supported by this endpoint; order status is unknown", symbol)
+			return nil, fmt.Errorf("open orders unavailable for %s: Bitkub error 61, broker coins are not supported by this endpoint; order status is unknown. Skip this pair and do not retry", symbol)
 		}
 		orders, err := getOrders(strings.ToLower(pair.Symbol))
 		if err != nil {
