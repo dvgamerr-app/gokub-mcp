@@ -102,6 +102,13 @@ BTK_APIKEY=your_api_key
 BTK_SECRET=your_secret_key
 ```
 
+In OpenBot, saving keys in the Vault does not pass them to a Marketplace app automatically.
+Configure both variables in the `gokub-mcp` app's stdio environment in Marketplace.
+A successful server connection or tool list only checks MCP startup. To verify the keys
+reached the server, call the read-only `get_wallet_balance` tool. The
+`analyze_market_trades` tool also needs credentials to check the wallet, fees, and open orders.
+Public market-data tools such as `get_symbols` are available without keys.
+
 ### 3️⃣ Register the MCP server in Claude Code
 
 The current way is the `claude mcp add` CLI (replaces hand-editing JSON). Pass the env
