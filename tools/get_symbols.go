@@ -16,9 +16,8 @@ func NewSymbolsTool() mcp.Tool {
 	return mcp.NewTool("get_symbols",
 		mcp.WithDescription("Get list of available trading pairs sorted by 24h volume (descending), limited to top N symbols"),
 		mcp.WithNumber("limit",
-			mcp.Required(),
 			mcp.DefaultNumber(40),
-			mcp.Description("Maximum number of top symbols to return (sorted by 24h volume)"),
+			mcp.Description("Maximum number of top symbols to return (default: 40, sorted by 24h volume)"),
 		),
 	)
 }
