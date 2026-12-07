@@ -271,6 +271,13 @@ all pairs, explicit rejection/error reasons and fee/spread-aware plans. It never
 places orders. Check `complete` and `analysis_error_count` before concluding that
 all pairs were analyzed successfully.
 
+The summary shows current signals and scans every completed entry candle back
+through the previous trend-interval boundary. Each row's `recent_entry_signals`
+lists earlier signals newest first, with type, candle close time, close price,
+and volume ratio. `recent_entry_signal` still contains the latest earlier signal
+for existing callers. Earlier signals are for review only. Only the latest
+completed entry candle can qualify a trade.
+
 For individual steps, use `get_market_screener(exchange_only=true, limit=0)` to
 return every passing pair, and `get_historical_candles(..., closed_only=true)` to
 exclude forming candles and fill no-trade gaps with the previous close and zero
