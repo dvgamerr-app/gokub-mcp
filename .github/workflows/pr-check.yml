@@ -1,0 +1,37 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    permissions:
+      contents: read
+      security-events: write
+    uses: dvgamerr-app/workflow-pr-quality-gate/.github/workflows/pr-quality.yml@3c1a0cc07818b93ee387308ab12c5002028e2a25 # v1.0.2
+    with:
+      runtime: go
+      qlty_scan_scope: diff
+      sarif_upload: false
+
+  tester:
+    permissions:
+      contents: read
+    uses: dvgamerr-app/workflow-pr-quality-gate/.github/workflows/pr-tester.yml@3c1a0cc07818b93ee387308ab12c5002028e2a25 # v1.0.2
+    with:
+      runtime: go
+
+  report:
+    needs: [quality, tester]
+    if: always()
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: dvgamerr-app/workflow-pr-quality-gate/.github/workflows/pr-report.yml@3c1a0cc07818b93ee387308ab12c5002028e2a25 # v1.0.2
+    with:
+      quality_checks: ${{ needs.quality.outputs.checks }}
+      tester_checks: ${{ needs.tester.outputs.checks }}
