@@ -26,10 +26,10 @@ vendor/
 
 agents/
 .semgrep.yaml
-.qlty/logs/
-.qlty/out/
-.qlty/results/
-.qlty/sources/
-.qlty/plugin_cachedir/
-.qlty/configs/
+.qlty/logs
+.qlty/out
+.qlty/results
+.qlty/sources
+.qlty/plugin_cachedir
+.qlty/configs
 coverage/
