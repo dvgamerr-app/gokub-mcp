@@ -31,6 +31,8 @@ type MarketTradeAnalysis struct {
 	EntryATR             *ATRResult            `json:"entry_atr,omitempty"`
 	Breakout             *BreakoutSignal       `json:"breakout,omitempty"`
 	Pullback             *PullbackSignal       `json:"pullback,omitempty"`
+	RecentEntrySignal    *ClosedEntrySignal    `json:"recent_entry_signal,omitempty"`
+	RecentEntrySignals   []ClosedEntrySignal   `json:"recent_entry_signals"`
 	Chart                *ChartAnalysis        `json:"chart,omitempty"`
 	Gate                 *ValidateSetupOutput  `json:"gate,omitempty"`
 	Plan                 *NetTradePlan         `json:"plan,omitempty"`
@@ -38,6 +40,13 @@ type MarketTradeAnalysis struct {
 	CanTrade             bool                  `json:"can_trade"`
 	Reasons              []string              `json:"reasons"`
 	Error                string                `json:"error,omitempty"`
+}
+
+type ClosedEntrySignal struct {
+	Signal      string  `json:"signal"`
+	ClosedAt    int64   `json:"closed_at"`
+	Close       float64 `json:"close"`
+	VolumeRatio float64 `json:"volume_ratio"`
 }
 
 type NetTradePlan struct {
@@ -55,7 +64,7 @@ type NetTradePlan struct {
 
 func NewAnalyzeMarketTradesTool() mcp.Tool {
 	return mcp.NewTool("analyze_market_trades",
-		mcp.WithDescription("Analyze ALL liquid exchange-only THB pairs using closed, fresh candles. Runs screening, wallet/fees, relative strength, regime/EMA, daily ATR filter, breakout/pullback, open-order checks, fee-aware sizing, net-profit targets and validation. Read-only: never places orders. Returns every pair and explicit rejection reasons; no candle arrays."),
+		mcp.WithDescription("Analyze ALL liquid exchange-only THB pairs using closed, fresh candles. Runs screening, trend and entry checks, fee-aware sizing and validation. Reports current signals, every earlier entry signal in one trend interval for review, and rejection reasons. Eligibility uses the latest completed entry candle. Read-only; no candle arrays."),
 		mcp.WithNumber("trend_resolution", mcp.Description("Trend timeframe in minutes (default 240 = 4H)")),
 		mcp.WithNumber("entry_resolution", mcp.Description("Entry timeframe in minutes (default 15)")),
 		mcp.WithNumber("target_net_percent", mcp.Description("Net target on position value after fees and spread allowance (1-2, default 2)")),
@@ -288,7 +297,56 @@ func AnalyzeMarketTradesHandler(ctx context.Context, request mcp.CallToolRequest
 		}
 	}
 	stats := screen["stats"].(map[string]int)
-	return utils.ArtifactsResult(fmt.Sprintf("Exchange-only analysis: %d pairs, %d eligible, %d analysis errors. Trend %dm / entry %dm, net target %.2f%%. Read-only; no orders placed.", len(rows), eligible, errorCount, int(trend), int(entryTF), target), map[string]any{"as_of": now, "trend_resolution": trend, "entry_resolution": entryTF, "available_thb": balance, "fees": fees, "screen_stats": stats, "open_trades": openTrades, "relative_strength": rank, "results": rows, "results_count": len(rows), "eligible_count": eligible, "analysis_error_count": errorCount, "complete": errorCount == 0 && stats["depth_fail"] == 0})
+	summary := fmt.Sprintf("Exchange-only analysis: %d pairs, %d eligible, %d analysis errors. Trend %dm / entry %dm, net target %.2f%%. Read-only; no orders placed.", len(rows), eligible, errorCount, int(trend), int(entryTF), target)
+	return utils.ArtifactsResult(summary+marketEntrySignalSummary(rows), map[string]any{"as_of": now, "trend_resolution": trend, "entry_resolution": entryTF, "available_thb": balance, "fees": fees, "screen_stats": stats, "open_trades": openTrades, "relative_strength": rank, "results": rows, "results_count": len(rows), "eligible_count": eligible, "analysis_error_count": errorCount, "complete": errorCount == 0 && stats["depth_fail"] == 0})
+}
+
+func marketEntrySignalSummary(rows []*MarketTradeAnalysis) string {
+	var summary strings.Builder
+	for _, row := range rows {
+		signal := ""
+		if row.Breakout != nil && row.Breakout.Signal == "BREAKOUT_BUY" {
+			signal = row.Breakout.Signal
+		} else if row.Pullback != nil && row.Pullback.Signal == "PULLBACK_BUY" {
+			signal = row.Pullback.Signal
+		}
+		if signal != "" {
+			fmt.Fprintf(&summary, "\n%s: %s on latest close; eligible=%t", row.Symbol, signal, row.CanTrade)
+			if len(row.Reasons) > 0 {
+				fmt.Fprintf(&summary, " (%s)", strings.Join(row.Reasons, "; "))
+			}
+		}
+		for _, recent := range row.RecentEntrySignals {
+			fmt.Fprintf(&summary, "\n%s: earlier %s at %s (review only); eligible now=%t", row.Symbol, recent.Signal, time.Unix(recent.ClosedAt, 0).UTC().Format(time.RFC3339), row.CanTrade)
+		}
+	}
+	return summary.String()
+}
+
+func recentMarketEntrySignals(candles []Candle, trend, entry int) []ClosedEntrySignal {
+	if len(candles) < 26 {
+		return nil
+	}
+	oldest := candles[len(candles)-1].Timestamp - int64(trend)*60
+	signals := []ClosedEntrySignal{}
+	for i := len(candles) - 2; i >= 24 && candles[i].Timestamp >= oldest; i-- {
+		candle := candles[i]
+		if candle.Synthetic || candle.Volume <= 0 {
+			continue
+		}
+		history := candles[:i+1]
+		signal := detectBreakoutSignal(history, 20, 1.5, 1.5)
+		closedAt := candle.Timestamp + int64(entry)*60
+		if signal.Signal == "BREAKOUT_BUY" {
+			signals = append(signals, ClosedEntrySignal{Signal: signal.Signal, ClosedAt: closedAt, Close: candle.Close, VolumeRatio: signal.VolumeRatio})
+			continue
+		}
+		pullback := detectPullbackSignal(history, 20, 14, 40, 50)
+		if pullback.Signal == "PULLBACK_BUY" {
+			signals = append(signals, ClosedEntrySignal{Signal: pullback.Signal, ClosedAt: closedAt, Close: candle.Close, VolumeRatio: pullback.VolumeRatio})
+		}
+	}
+	return signals
 }
 
 func analyzeMarketPair(ctx context.Context, row *MarketTradeAnalysis, trend, entry int, asOf int64, pricesMap map[string]any) error {
@@ -362,11 +420,15 @@ func analyzeMarketPair(ctx context.Context, row *MarketTradeAnalysis, trend, ent
 		return err
 	}
 	row.EntryClosedAt = m15[len(m15)-1].Timestamp + int64(entry)*60
+	chartCandles := make([]Candle, len(m15))
+	for i, candle := range m15 {
+		chartCandles[i] = *candle
+	}
+	row.RecentEntrySignals = recentMarketEntrySignals(chartCandles, trend, entry)
+	if len(row.RecentEntrySignals) > 0 {
+		row.RecentEntrySignal = &row.RecentEntrySignals[0]
+	}
 	if len(m15) >= 220 {
-		chartCandles := make([]Candle, len(m15))
-		for i, candle := range m15 {
-			chartCandles[i] = *candle
-		}
 		chart := analyzeChart(chartCandles, entry, asOf, chartCandles[len(chartCandles)-1].Timestamp/86400*86400)
 		row.Chart = &chart
 	}

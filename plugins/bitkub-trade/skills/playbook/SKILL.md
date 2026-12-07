@@ -4,7 +4,7 @@ description: >-
   Playbook for swing-trading the long side on Bitkub (THB pairs) using the gokub-mcp tools. Use when asked to find a trade, screen coins, evaluate an entry, size a position, place/manage an order, or review trading performance on Bitkub. Encodes the risk rules, the screen→regime→signal→size→validate→place→manage→log flow, and Bitkub-specific constraints (no native stop/OCO).
 license: MIT
 author: Kananek T.
-version: 0.9.1
+version: 0.9.2
 category: trading
 ---
 
@@ -33,6 +33,16 @@ Use the existing MCP tools directly for focused follow-ups:
   Pass numeric prices directly.
 - Read `complete`, `analysis_error_count`, `screen_stats`, and each result's `error`;
   report unavailable data separately from a failed trading condition.
+- For a scan every 4 hours with 1-hour entries, use `trend_resolution=240`
+  and `entry_resolution=60`. Read the latest completed candle's `breakout` and
+  `pullback` and every item in `recent_entry_signals`. The history covers the
+  prior four hourly closes, including the previous scan boundary. Report each
+  signal with its close time in the user's timezone, even when nothing can trade.
+  An empty array means no earlier signal. If the array is missing or null,
+  replay the relevant closed candles with the entry detectors at each hourly
+  close, or report the gap if data is unavailable. Skip synthetic and zero-volume
+  candles. Historical signals are for review only. All entries still require
+  a signal on the latest completed candle and the existing trade validation.
 - Use `analyze_chart(candles, resolution, as_of)` for closed-candle MACD12/26/9,
   Bollinger20/2, Supertrend10/3, anchored VWAP and existing EMA/RSI/ATR/DMI readings.
   Native analysis includes entry-timeframe readings as `chart`. They are diagnostics,
