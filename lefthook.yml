@@ -1,0 +1,17 @@
+# Install with lefthook install.
+pre-commit:
+  commands:
+    qlty-check:
+      run: |
+        rc=0
+        for p in trufflehog osv-scanner zizmor checkov hadolint shellcheck actionlint prettier ripgrep golangci-lint gofmt; do
+          qlty check --no-progress --filter $p {staged_files} || rc=1
+        done
+        exit $rc
+    trufflehog-staged:
+      run: trufflehog filesystem {staged_files} --no-verification --no-update --fail --exclude-detectors=Privacy
+
+pre-push:
+  commands:
+    trufflehog-history:
+      run: trufflehog git file://. --no-verification --no-update --fail --exclude-detectors=Privacy
