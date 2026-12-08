@@ -22,6 +22,21 @@ func TestEvaluateTradeSetup(t *testing.T) {
 	if out.Score != "3/6" {
 		t.Fatalf("expected score 3/6, got %s (warnings %v)", out.Score, out.Warnings)
 	}
+	for _, tc := range []struct {
+		profile, regime string
+		volume, want    bool
+	}{
+		{"standard", "SIDEWAYS", true, false},
+		{"high_risk", "SIDEWAYS", true, true},
+		{"high_risk", "DOWNTREND", true, false},
+		{"high_risk", "UPTREND", false, false},
+	} {
+		in := good
+		in.RiskProfile, in.Regime, in.VolumeOK = tc.profile, tc.regime, tc.volume
+		if out := evaluateTradeSetup(in); out.CanTrade != tc.want {
+			t.Fatalf("profile=%s regime=%s volume=%v: %+v", tc.profile, tc.regime, tc.volume, out)
+		}
+	}
 }
 
 func TestRoundToStep(t *testing.T) {
