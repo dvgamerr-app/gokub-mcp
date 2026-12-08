@@ -15,6 +15,7 @@ import (
 // pipeline. Keeps it network-free and testable; the LLM chains the inputs.
 
 type ValidateSetupInput struct {
+	RiskProfile   string  `json:"risk_profile,omitempty"`
 	Regime        string  `json:"regime"`
 	RSTop         bool    `json:"rs_top"`
 	ATRPercent    float64 `json:"atr_percent"`
@@ -36,6 +37,7 @@ type ValidateSetupOutput struct {
 func NewValidateTradeSetupTool() mcp.Tool {
 	return mcp.NewTool("validate_trade_setup",
 		mcp.WithDescription("Validate a pre-trade checklist from metrics produced by the other tools. Returns checklist, score, can_trade, and warnings. can_trade is true only when ALL checks pass."),
+		mcp.WithString("risk_profile", mcp.Description("standard (default) requires UPTREND; high_risk also permits SIDEWAYS. Other checks remain required.")),
 		mcp.WithString("regime",
 			mcp.Required(),
 			mcp.Description("Market regime from check_market_regime (UPTREND|DOWNTREND|SIDEWAYS)"),
@@ -84,6 +86,10 @@ func evaluateTradeSetup(in ValidateSetupInput) ValidateSetupOutput {
 		"volume_confirmed":   in.VolumeOK,
 		"position_in_budget": in.PositionValue > 0 && in.PositionValue <= in.Balance,
 	}
+	if in.RiskProfile == "high_risk" {
+		delete(checklist, "regime_uptrend")
+		checklist["regime_allowed"] = strings.EqualFold(in.Regime, "UPTREND") || strings.EqualFold(in.Regime, "SIDEWAYS")
+	}
 
 	warnings := []string{}
 	passed := 0
@@ -110,11 +116,16 @@ func ValidateTradeSetupHandler(ctx context.Context, request mcp.CallToolRequest)
 	}
 
 	balance := utils.GetFloat64Arg(args, "balance")
+	riskProfile := utils.GetStringArg(args, "risk_profile", "standard")
+	if riskProfile != "standard" && riskProfile != "high_risk" {
+		return utils.ErrorResult("risk_profile must be standard or high_risk")
+	}
 	if balance <= 0 {
 		return utils.ErrorResult("balance must be positive")
 	}
 
 	in := ValidateSetupInput{
+		RiskProfile:   riskProfile,
 		Regime:        utils.GetStringArg(args, "regime"),
 		RSTop:         utils.GetBoolArg(args, "rs_top"),
 		ATRPercent:    utils.GetFloat64Arg(args, "atr_percent"),
